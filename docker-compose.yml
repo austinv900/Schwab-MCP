@@ -1,0 +1,18 @@
+services:
+  schwab-mcp:
+    image: ghcr.io/austinv900/schwab-mcp:latest
+    build: .
+    container_name: schwab-mcp
+    env_file: .env
+    ports:
+      - "127.0.0.1:8080:8080"   # localhost only; put a TLS reverse proxy or tunnel in front for anything else
+    volumes:
+      - schwab-mcp-data:/data   # logins (encrypted), watchlists, scans, alerts and the order log
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    restart: unless-stopped
+
+volumes:
+  schwab-mcp-data:

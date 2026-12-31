@@ -13,7 +13,7 @@ public sealed class FakeStreamer(FakeState state)
         public WebSocket Socket { get; } = socket;
         public string? User { get; set; }
         public SemaphoreSlim Gate { get; } = new(1, 1);
-        public ConcurrentDictionary<string, HashSet<string>> Keys { get; } = new();
+        public ConcurrentDictionary<string, ConcurrentDictionary<string, bool>> Keys { get; } = new();
     }
 
     private readonly ConcurrentDictionary<Guid, Session> _sessions = new();
@@ -23,6 +23,7 @@ public sealed class FakeStreamer(FakeState state)
     public ConcurrentQueue<(string? User, string Service, string Command, string Keys)> Requests { get; } = new();
     public int Connections => _sessions.Count;
     public int TotalLogins;
+    public bool RefuseLogins { get; set; }
 
     public async Task HandleAsync(WebSocket socket)
     {
@@ -57,17 +58,24 @@ public sealed class FakeStreamer(FakeState state)
         string service = (string)request["service"]!, command = (string)request["command"]!;
         var p = request["parameters"] as JsonObject;
         var keys = p?["keys"]?.ToString() ?? "";
-        Requests.Enqueue((session.User, service, command, keys));
-        var code = 0;
+        var (user, code) = (session.User, 0);
         if (command == "LOGIN")
         {
             session.User = state.AccessTokens.TryGetValue(p!["Authorization"]!.ToString(), out var u) && u.CustomerId == (string?)request["SchwabClientCustomerId"] ? u.Name : null;
-            if (session.User is null) code = 3; else Interlocked.Increment(ref TotalLogins);
+            if (session.User is null || RefuseLogins) code = 3; else Interlocked.Increment(ref TotalLogins);
         }
         else if (session.User is null) code = 20;
         else if (RejectedServices.TryGetValue(service, out var rejection)) code = rejection;
         else if (command == "SUBS" && keys.Length == 0) code = 22;
 
+        // Stored before anyone can see the answer, so that an update sent right afterwards arrives.
+        if (code == 0 && command is ("SUBS" or "ADD" or "UNSUBS"))
+        {
+            var set = session.Keys.GetOrAdd(service, _ => new());
+            if (command == "SUBS") set.Clear(); // SUBS replaces the whole list
+            foreach (var k in keys.Split(',')) { if (command == "UNSUBS") set.TryRemove(k, out _); else set[k] = true; }
+        }
+        Requests.Enqueue((user, service, command, keys));
         await SendAsync(session, new JsonObject
         {
             ["response"] = new JsonArray(new JsonObject
@@ -76,15 +84,7 @@ public sealed class FakeStreamer(FakeState state)
                 ["content"] = new JsonObject { ["code"] = code, ["msg"] = code == 0 ? "ok" : "failed" },
             }),
         });
-        if (code != 0) return;
-        if (command == "UNSUBS") { foreach (var k in keys.Split(',')) session.Keys.GetOrAdd(service, _ => []).Remove(k); return; }
-        if (command is not ("SUBS" or "ADD")) return;
-        var set = session.Keys.GetOrAdd(service, _ => []);
-        lock (set)
-        {
-            if (command == "SUBS") set.Clear(); // SUBS replaces the whole list
-            set.UnionWith(keys.Split(','));
-        }
+        if (code != 0 || command is not ("SUBS" or "ADD")) return;
         foreach (var key in keys.Split(','))
             if (Snapshots.TryGetValue((service, key), out var snapshot)) await SendAsync(session, Data(service, key, snapshot));
     }
@@ -99,7 +99,7 @@ public sealed class FakeStreamer(FakeState state)
     /// <summary>Sends an update to one user's streams that subscribed to this key.</summary>
     public async Task PushAsync(string user, string service, string key, JsonObject fields)
     {
-        foreach (var s in _sessions.Values.Where(s => s.User == user && s.Keys.TryGetValue(service, out var k) && k.Contains(key)))
+        foreach (var s in _sessions.Values.Where(s => s.User == user && s.Keys.TryGetValue(service, out var k) && k.ContainsKey(key)))
             await SendAsync(s, Data(service, key, fields));
     }
 

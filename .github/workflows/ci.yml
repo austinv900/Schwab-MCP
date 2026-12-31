@@ -1,0 +1,52 @@
+name: CI
+
+on:
+  pull_request:
+  workflow_call: # reused by publish.yml
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-dotnet@v6
+        with:
+          global-json-file: global.json
+      - run: dotnet restore SchwabMcp.slnx
+      - run: dotnet build SchwabMcp.slnx -c Release --no-restore
+      - run: dotnet test --solution SchwabMcp.slnx -c Release --no-build --results-directory TestResults --coverage --coverage-output-format cobertura
+      - name: Check test coverage
+        run: python3 .github/check-coverage.py TestResults | tee -a "$GITHUB_STEP_SUMMARY"
+        shell: bash # with pipefail, so a failed check isn't hidden by tee
+
+  docker:
+    name: Build and smoke test image
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: docker/setup-buildx-action@v4
+      - uses: docker/build-push-action@v7
+        with:
+          context: .
+          load: true
+          tags: schwab-mcp:ci
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+      - name: Container starts and requires sign-in
+        run: |
+          docker run -d --name schwab-mcp --read-only --tmpfs /tmp -v schwab-mcp-data:/data -e TOKEN_ENCRYPTION_KEY="$(openssl rand -base64 32)" -p 127.0.0.1:8080:8080 schwab-mcp:ci
+          if ! curl -fsS --retry 20 --retry-delay 1 --retry-all-errors http://127.0.0.1:8080/healthz; then
+            docker logs schwab-mcp
+            exit 1
+          fi
+          status=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:8080/mcp)
+          if [ "$status" != 401 ]; then
+            echo "::error::Expected 401 from /mcp without sign-in, got $status"
+            exit 1
+          fi
