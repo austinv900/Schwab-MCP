@@ -64,6 +64,7 @@ services.AddHttpClient(SchwabLogin.ClientName, c =>
 services.AddHttpContextAccessor();
 services.AddScoped<ICurrentUser, HttpCurrentUser>();
 services.AddScoped<SchwabApi>();
+services.AddScoped<MarketData>();
 services.AddAuthentication(SchwabAuthHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, SchwabAuthHandler>(SchwabAuthHandler.SchemeName, null);
 services.AddAuthorization();
@@ -78,7 +79,9 @@ services
     })
     // Stateless: every request signs in by itself, so users can never share a session.
     .WithHttpTransport(o => o.Stateless = true)
-    .WithTools<AccountTools>();
+    .WithTools<AccountTools>()
+    .WithTools<MarketTools>()
+    .WithTools<OptionTools>();
 
 var app = builder.Build();
 app.Services.GetRequiredService<Database>(); // fail at startup, not on first use

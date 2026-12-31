@@ -40,7 +40,7 @@ public static class FakeMarket
         ["assetMainType"] = "OPTION", ["symbol"] = c["symbol"]!.DeepClone(), ["realtime"] = true,
         ["quote"] = new JsonObject
         {
-            ["bidPrice"] = c["bid"]!.DeepClone(), ["askPrice"] = c["ask"]!.DeepClone(), ["lastPrice"] = c["last"]!.DeepClone(), ["mark"] = c["mark"]!.DeepClone(), ["delta"] = c["delta"]!.DeepClone(),
+            ["bidPrice"] = c["bid"]!.DeepClone(), ["askPrice"] = c["ask"]!.DeepClone(), ["lastPrice"] = c["last"]!.DeepClone(), ["mark"] = c["mark"]!.DeepClone(), ["delta"] = c["delta"]!.DeepClone(), ["gamma"] = 0.02, ["theta"] = -0.05, ["vega"] = 0.1, ["rho"] = 0.01,
             ["volatility"] = c["volatility"]!.DeepClone(), ["openInterest"] = c["openInterest"]!.DeepClone(), ["underlyingPrice"] = c["underlyingPrice"]!.DeepClone(),
         },
         ["reference"] = new JsonObject { ["contractType"] = (string)c["putCall"]! == "CALL" ? "C" : "P", ["strikePrice"] = c["strikePrice"]!.DeepClone(), ["underlying"] = c["optionRoot"]!.DeepClone(), ["multiplier"] = 100 },
