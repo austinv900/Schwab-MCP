@@ -37,7 +37,7 @@ public sealed class SchwabAuthHandler(IOptionsMonitor<AuthenticationSchemeOption
             return Task.FromResult(AuthenticateResult.Fail("The access token is invalid or has expired."));
 
         Context.Items[HttpCurrentUser.ItemKey] = new SignedInUser(grant.UserId, grant.Scopes, grant.MaxOrderCost);
-        var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, grant.UserId)], SchemeName);
+        var identity = new ClaimsIdentity([new Claim(ClaimTypes.NameIdentifier, grant.UserId), .. grant.Scopes.Select(s => new Claim("scope", s))], SchemeName);
         return Task.FromResult(AuthenticateResult.Success(new AuthenticationTicket(new ClaimsPrincipal(identity), SchemeName)));
     }
 

@@ -28,7 +28,7 @@ public sealed class Database
         CREATE INDEX alerts_user ON alerts (user_id, status);
         CREATE TABLE order_log (
             id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, time INTEGER NOT NULL, account TEXT NOT NULL,
-            action TEXT NOT NULL, request TEXT NOT NULL, status TEXT NOT NULL, order_id TEXT, detail TEXT, idempotency_key TEXT);
+            action TEXT NOT NULL, input TEXT NOT NULL, request TEXT NOT NULL, status TEXT NOT NULL, order_id TEXT, detail TEXT, idempotency_key TEXT);
         CREATE UNIQUE INDEX order_log_key ON order_log (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
         """,
     ];
