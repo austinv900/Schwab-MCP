@@ -63,6 +63,25 @@ public sealed class OrderPlanTests
         Assert.Equal(("TRIGGER", "STOP", "BUY_TO_CLOSE", "6.00"), ((string)o["orderStrategyType"]!, (string)child["orderType"]!, (string)child["orderLegCollection"]![0]!["instruction"]!, (string)child["stopPrice"]!));
     }
 
+    [Theory]
+    [InlineData("AAPL", "buy", "SELL", 120, 90)]
+    [InlineData("AAPL", "sell_short", "BUY_TO_COVER", 90, 120)]
+    [InlineData(C200, "buy_to_open", "SELL_TO_CLOSE", 120, 90)]
+    [InlineData(C200, "sell_to_open", "BUY_TO_CLOSE", 90, 120)]
+    public void Exits_do_the_opposite_of_the_entry(string symbol, string action, string exit, double profit, double loss)
+    {
+        var plan = OrderPlan.Parse(One("limit", action, symbol, 1) with { price = 100, take_profit = (decimal)profit, stop_loss = (decimal)loss }, Now);
+        var exits = plan.ToJson()["childOrderStrategies"]![0]!["childOrderStrategies"]!.AsArray();
+        Assert.All(exits, e => Assert.Equal(exit, (string)e!["orderLegCollection"]![0]!["instruction"]!));
+    }
+
+    [Fact]
+    public void Stocks_with_options_have_no_strategy_name() =>
+        Assert.Equal("CUSTOM", (string)OrderPlan.Parse(new([L("AAPL", "buy", 100), L(C210, "sell_to_open")], "market"), Now).ToJson()["complexOrderStrategyType"]!);
+
+    [Fact]
+    public void Orders_without_exits_have_nothing_to_check() => OrderPlan.Parse(One("market"), Now).CheckExits(5);
+
     [Fact]
     public void One_cancels_other()
     {
@@ -79,8 +98,10 @@ public sealed class OrderPlanTests
     [InlineData(C200, "buy_to_open", P190, "buy_to_open", "STRANGLE")]
     [InlineData(C200, "buy_to_open", P190, "sell_to_open", "CUSTOM")]
     [InlineData(C200, "buy_to_open", C210, "buy_to_open", "CUSTOM")]
-    public void Combinations_are_named(string a, string actionA, string b, string actionB, string name) =>
-        Assert.Equal(name, (string)OrderPlan.Parse(new([L(a, actionA), L(b, actionB)], "market"), Now).ToJson()["complexOrderStrategyType"]!);
+    [InlineData(C200, "buy_to_open", "AAPL  270219P00200000", "buy_to_open", "CUSTOM")]
+    [InlineData(C200, "buy_to_open", C210, "sell_to_open", "CUSTOM", 2)]
+    public void Combinations_are_named(string a, string actionA, string b, string actionB, string name, int quantityB = 1) =>
+        Assert.Equal(name, (string)OrderPlan.Parse(new([L(a, actionA), L(b, actionB, quantityB)], "market"), Now).ToJson()["complexOrderStrategyType"]!);
 
     [Fact]
     public void Units_come_from_the_legs()
@@ -95,6 +116,9 @@ public sealed class OrderPlanTests
         { new(null!, "market"), "1 to 4 legs" },
         { new([.. Enumerable.Range(1, 5).Select(i => L("A" + i, "buy"))], "market"), "1 to 4 legs" },
         { One("market", "hold"), "action for a stock" },
+        { One("market", null!), "action for a stock" },
+        { One("market", "sell", C200), "sell_to_open or sell_to_close" },
+        { One("market", "buy", ".SPX"), "Only stocks" },
         { One("market", "buy", C200), "buy_to_open or buy_to_close" },
         { One("market", "buy", "/ES"), "Only stocks" },
         { One("market", "buy", "$SPX"), "Only stocks" },
@@ -135,6 +159,18 @@ public sealed class OrderPlanTests
         { One("limit", "sell") with { price = 100, take_profit = 110 }, "use order_type oco" },
         { One("limit") with { price = 100, take_profit = 110, duration = "fill_or_kill" }, "good_till_cancel order" },
         { One("oco", "sell") with { take_profit = 110 }, "both" },
+        { One("oco", "sell") with { stop_loss = 90 }, "both" },
+        { One("oco", "sell") with { take_profit = 110, stop_loss = 90, duration = "immediate_or_cancel" }, "immediate_or_cancel" },
+        { One("oco", "sell") with { take_profit = 110, stop_loss = 90, duration = "fill_or_kill" }, "fill_or_kill" },
+        { One("stop_limit", "sell") with { price = 5, stop_price = 5, duration = "immediate_or_cancel" }, "immediate_or_cancel" },
+        { One("stop_limit", "sell") with { price = 5, stop_price = 5, duration = "fill_or_kill" }, "fill_or_kill" },
+        { One("trailing_stop", "sell") with { trail_amount = 1, duration = "immediate_or_cancel" }, "immediate_or_cancel" },
+        { One("trailing_stop", "sell") with { trail_amount = 1, duration = "fill_or_kill" }, "fill_or_kill" },
+        { One("trailing_stop", "sell_short") with { trail_amount = 1, stop_loss = 300 }, "good_till_cancel order" },
+        { One("limit") with { price = 100, take_profit = 110, duration = "immediate_or_cancel" }, "good_till_cancel order" },
+        { One("limit") with { price = 100, take_profit = 110, session = "seamless" }, "good_till_cancel order" },
+        { One("oco", "buy_to_cover") with { take_profit = 110, stop_loss = 90 }, "short position" },
+        { One("market", "sell_short") with { take_profit = 110, stop_loss = 90 }, "short position" },
         { One("oco") with { take_profit = 110, stop_loss = 90 }, "closes a position" },
         { One("oco", "sell") with { take_profit = 90, stop_loss = 110 }, "long position" },
         { new([L("AAPL", "buy", 100), L("MSFT", "buy", 100)], "market"), "one stock leg" },
