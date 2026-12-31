@@ -1,10 +1,12 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Authentication;
+using SchwabMcp.Server.Alerts;
 using SchwabMcp.Server.Analysis;
 using SchwabMcp.Server.Api;
 using SchwabMcp.Server.Auth;
 using SchwabMcp.Server.Options;
 using SchwabMcp.Server.Storage;
+using SchwabMcp.Server.Streaming;
 using SchwabMcp.Server.Tools;
 using SchwabMcp.Server.Trading;
 
@@ -71,6 +73,14 @@ services.AddScoped<UserData>();
 services.AddScoped<Screener>();
 services.AddSingleton<OrderLog>();
 services.AddSingleton<OrderGates>();
+services.AddSingleton<StreamHub>();
+services.AddHostedService(s => s.GetRequiredService<StreamHub>());
+services.AddSingleton<AlertStore>();
+services.AddSingleton<AlertChecker>();
+services.AddHostedService(s => s.GetRequiredService<AlertChecker>());
+services.AddHttpClient(AlertChecker.ClientName, c => c.Timeout = TimeSpan.FromSeconds(10))
+    .RemoveAllLoggers() // They would write the address, which usually contains a secret.
+    .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 services.AddScoped<OrderService>();
 services.AddAuthentication(SchwabAuthHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, SchwabAuthHandler>(SchwabAuthHandler.SchemeName, null);
@@ -92,6 +102,8 @@ var mcp = services
     .WithTools<OrderTools>()
     .WithTools<AnalysisTools>()
     .WithTools<ListTools>()
+    .WithTools<StreamTools>()
+    .WithTools<AlertTools>()
     // Hides tools marked [Authorize] from clients without that permission, and refuses calls to them.
     .AddAuthorizationFilters();
 if (options.CanTrade) mcp.WithTools<TradeTools>();

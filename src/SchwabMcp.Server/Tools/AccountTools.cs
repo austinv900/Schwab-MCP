@@ -5,11 +5,12 @@ using SchwabMcp.Server.Api;
 using SchwabMcp.Server.Auth;
 using SchwabMcp.Server.Options;
 using SchwabMcp.Server.Storage;
+using SchwabMcp.Server.Streaming;
 
 namespace SchwabMcp.Server.Tools;
 
 [McpServerToolType]
-public sealed class AccountTools(SchwabApi api, ICurrentUser user, ConnectionStore store, SchwabLogin login, AccountCache accounts, ServerOptions options, TimeProvider time)
+public sealed class AccountTools(SchwabApi api, ICurrentUser user, ConnectionStore store, SchwabLogin login, AccountCache accounts, ServerOptions options, TimeProvider time, StreamHub hub)
 {
     internal const string AccountHelp = "Account id from list_accounts, or its last 4 digits. Can be left out if there is only one account.";
     private static readonly string[] TransactionTypes =
@@ -123,6 +124,7 @@ public sealed class AccountTools(SchwabApi api, ICurrentUser user, ConnectionSto
         store.DeleteConnection(user.UserId);
         store.DeleteGrants(user.UserId);
         accounts.Forget(user.UserId);
+        await hub.CloseAsync(user.UserId); // last, so that it can't be opened again
         if (delete_my_data) store.DeleteUserData(user.UserId);
         return new
         {
