@@ -232,7 +232,7 @@ public static class OAuthEndpoints
                     if (preferences.Items("streamerInfo").FirstOrDefault().Str("schwabClientCustomerId") is { } id) return id;
                 }
             }
-            catch (Exception ex) when (ex is HttpRequestException or JsonException) { logger.LogWarning("Reading the Schwab customer id failed: {Reason}", ex.GetType().Name); }
+            catch (Exception ex) when (ex is HttpRequestException or IOException or JsonException || (ex is OperationCanceledException && !ct.IsCancellationRequested)) { logger.LogWarning("Reading the Schwab customer id failed: {Reason}", ex.GetType().Name); }
             throw new SchwabApiException("Signed in, but Schwab did not say which customer this is. Try again shortly.");
         }
     }

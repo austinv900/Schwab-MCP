@@ -202,6 +202,13 @@ public sealed class OrderRiskTests
         Assert.Equal(-100, Pending(Order("1", "WORKING", "SELL", "AAPL", 100)));
         Assert.Equal(-25, Pending(Order("1", "WORKING", "SELL", "AAPL", 100, 25)));
         Assert.Equal(0, Pending(Order("1", "WORKING", "BUY", "AAPL", 100), Order("2", "CANCELED", "SELL", "AAPL", 100), Order("9", "WORKING", "SELL", "AAPL", 100)));
+        // A group that only buys, and orders with missing numbers, which count in full.
+        Assert.Equal(0, Pending(Oco(Order("1", "WORKING", "BUY_TO_COVER", "AAPL", 100))));
+        var bare = Order("1", "WORKING", "SELL", "AAPL", 100);
+        bare.Remove("remainingQuantity");
+        Assert.Equal(-100, Pending(bare));
+        bare.Remove("quantity");
+        Assert.Equal(-100, Pending(bare));
         Assert.Equal(-100, Pending(Oco(Order("1", "WORKING", "SELL", "AAPL", 100), Order("2", "WORKING", "SELL", "AAPL", 100))));
         Assert.Equal(0, Pending(Order("1", "WORKING", "BUY", "AAPL", 100, null, Order("2", "AWAITING_PARENT_ORDER", "SELL", "AAPL", 100))));
         Assert.Equal(-100, Pending(Order("1", "FILLED", "BUY", "AAPL", 100, 0, Oco(Order("2", "WORKING", "SELL", "AAPL", 100), Order("3", "WORKING", "SELL", "AAPL", 100)))));

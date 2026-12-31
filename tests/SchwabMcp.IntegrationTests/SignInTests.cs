@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Net;
 using System.Net.Http.Headers;
 using System.Text;
@@ -343,5 +344,115 @@ public sealed class SignInTests
         Assert.Equal("schwab:read", (await h.SignInAsync(trade: true)).Scope);
         using var http = h.Browser();
         Assert.DoesNotContain("value=\"trade\"", await http.GetStringAsync(AuthorizeUrl(await RegisterAsync(http), NewVerifier()), Ct));
+    }
+
+    [Theory]
+    [InlineData("https://claude.ai/api/callback", "claude.ai")]
+    [InlineData("cursor://anysphere.cursor-mcp/oauth/callback", "the cursor app")]
+    [InlineData("http://localhost:1234/x", "an app on this computer")]
+    public async Task The_page_says_where_access_goes(string redirect, string expected)
+    {
+        await using var h = await StartAsync();
+        using var http = h.Browser();
+        Assert.Contains(expected, await http.GetStringAsync(AuthorizeUrl(await RegisterAsync(http, redirect), NewVerifier(), redirect), Ct));
+    }
+
+    [Theory]
+    [InlineData("""{"redirect_uris":[null]}""")]
+    [InlineData("""{"redirect_uris":"http://localhost/"}""")]
+    [InlineData("null")]
+    public async Task Odd_registrations_are_refused(string body)
+    {
+        await using var h = await StartAsync();
+        using var http = h.Browser();
+        using var r = await http.PostAsync("/oauth/register", new StringContent(body, Encoding.UTF8, "application/json"), Ct);
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        using var unnamed = await http.PostAsync("/oauth/register", new StringContent("""{"redirect_uris":["http://localhost/?a=1"]}""", Encoding.UTF8, "application/json"), Ct);
+        Assert.Contains("An MCP client", await unnamed.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Fact]
+    public async Task Requests_with_missing_or_repeated_values_are_refused()
+    {
+        await using var h = await StartAsync();
+        using var http = h.Browser();
+        var client = await RegisterAsync(http);
+        var good = AuthorizeUrl(client, NewVerifier());
+        foreach (var bad in new[] { "/oauth/authorize", AuthorizeUrl(client, NewVerifier(), changes: ("redirect_uri", null)), good + "&client_id=x", good + "&redirect_uri=https://evil.example" })
+        {
+            using var r = await http.GetAsync(bad, Ct);
+            Assert.Equal((HttpStatusCode.BadRequest, null), (r.StatusCode, r.Headers.Location));
+        }
+        foreach (var resource in new[] { "http://localhost", "http://localhost/mcp", "http://localhost/mcp/" })
+        {
+            using var r = await http.GetAsync(AuthorizeUrl(client, NewVerifier(), changes: ("resource", resource)), Ct);
+            Assert.Equal(HttpStatusCode.OK, r.StatusCode);
+        }
+        foreach (var path in new[] { "/oauth/authorize", "/oauth/paste" })
+        {
+            using var r = await http.PostAsync(path, new StringContent("{}", Encoding.UTF8, "application/json"), Ct);
+            Assert.Contains("expired", await r.Content.ReadAsStringAsync(Ct));
+        }
+        Assert.Equal("invalid_grant", (string)(await TokenAsync(http, ("grant_type", "authorization_code"))).Json["error"]!);
+    }
+
+    [Fact]
+    public async Task A_code_without_a_verifier_is_refused()
+    {
+        await using var h = await StartAsync();
+        foreach (var verifier in new string?[] { null, "short", new('x', 129) })
+        {
+            using var http = h.Browser();
+            var client = await RegisterAsync(http);
+            using var r = await SubmitAsync(http, AuthorizeUrl(client, NewVerifier()), "alice", false);
+            using var back = await http.GetAsync(await AtSchwabAsync(r.Headers.Location!.OriginalString, "alice"), Ct);
+            List<(string, string)> form = [("grant_type", "authorization_code"), ("code", Param(back.Headers.Location!.OriginalString, "code")), ("client_id", client), ("redirect_uri", Redirect)];
+            if (verifier is not null) form.Add(("code_verifier", verifier));
+            Assert.Equal("invalid_grant", (string)(await TokenAsync(http, [.. form])).Json["error"]!);
+        }
+    }
+
+    [Fact]
+    public async Task Refreshing_is_limited_too()
+    {
+        await using var h = await StartAsync(settings: ("LOGIN_ATTEMPTS_PER_MINUTE", "1"));
+        using var http = h.Browser();
+        Assert.Equal("invalid_grant", (string)(await TokenAsync(http, ("grant_type", "refresh_token"))).Json["error"]!);
+        Assert.Equal(HttpStatusCode.TooManyRequests, (await TokenAsync(http, ("grant_type", "refresh_token"))).Status);
+    }
+
+    [Theory]
+    [InlineData("/v1/oauth/token", "timeout", "Could not reach Schwab")]
+    [InlineData("/v1/oauth/token", "broken", "Could not reach Schwab")]
+    [InlineData("/v1/oauth/token", "refused", "Could not reach Schwab")]
+    [InlineData("/trader/v1/userPreference", "timeout", "which customer")]
+    [InlineData("/trader/v1/userPreference", "broken", "which customer")]
+    [InlineData("/trader/v1/userPreference", "refused", "which customer")]
+    public async Task Connection_trouble_during_sign_in_is_explained(string path, string trouble, string expected)
+    {
+        await using var h = await StartAsync(services: s => s.AddHttpClient(SchwabMcp.Server.Auth.SchwabLogin.ClientName).AddHttpMessageHandler(() => new Trouble(path, trouble)));
+        using var http = h.Browser();
+        using var r = await SubmitAsync(http, AuthorizeUrl(await RegisterAsync(http), NewVerifier()), "alice", true);
+        using var back = await http.GetAsync(await AtSchwabAsync(r.Headers.Location!.OriginalString, "alice"), Ct);
+        Assert.Equal(HttpStatusCode.BadGateway, back.StatusCode);
+        Assert.Contains(expected, await back.Content.ReadAsStringAsync(Ct));
+    }
+
+    [Theory]
+    [InlineData("timeout")]
+    [InlineData("broken")]
+    [InlineData("refused")]
+    public async Task Disconnecting_works_without_a_connection_to_Schwab(string trouble)
+    {
+        await using var h = await StartAsync(services: s => s.AddHttpClient(SchwabMcp.Server.Auth.SchwabLogin.ClientName).AddHttpMessageHandler(() => new Trouble("/v1/oauth/revoke", trouble)));
+        var c = await h.ConnectAsAsync();
+        Assert.Contains("did not confirm", (string)(await c.CallAsync("disconnect"))["warning"]!);
+        Assert.True(await h.Service<SchwabMcp.Server.Auth.SchwabLogin>().RevokeAsync(h.IdOf("alice"), Ct)); // nothing left to revoke
+    }
+
+    private sealed class Trouble(string path, string kind) : DelegatingHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => request.RequestUri!.AbsolutePath != path ? base.SendAsync(request, ct)
+            : throw (kind switch { "timeout" => new TaskCanceledException(), "broken" => new IOException(), _ => (Exception)new HttpRequestException() });
     }
 }
