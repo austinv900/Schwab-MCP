@@ -35,6 +35,9 @@ public static class JsonShaping
 
     public static string Mask(string accountNumber) => "****" + (accountNumber.Length > 4 ? accountNumber[^4..] : "");
 
+    /// <summary>Hides account numbers in free text, such as Schwab's error messages. They have 8 digits; order ids are longer.</summary>
+    public static string MaskIn(string text) => System.Text.RegularExpressions.Regex.Replace(text, @"(?<!\d)\d{8}(?!\d)", m => Mask(m.Value));
+
     private static bool IsMissing(JsonValue v) =>
         v.GetValueKind() == JsonValueKind.Number && decimal.TryParse(v.ToString(), NumberStyles.Float, CultureInfo.InvariantCulture, out var d) && d == -999;
 
