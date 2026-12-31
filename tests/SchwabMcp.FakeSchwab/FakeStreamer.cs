@@ -110,7 +110,11 @@ public sealed class FakeStreamer(FakeState state)
 
     public async Task DropAllAsync()
     {
-        foreach (var s in _sessions.Values) s.Socket.Abort();
+        foreach (var s in _sessions.Values)
+        {
+            try { s.Socket.Abort(); }
+            catch (ObjectDisposedException) { } // it was closing by itself at this moment
+        }
         await Task.Yield();
     }
 
