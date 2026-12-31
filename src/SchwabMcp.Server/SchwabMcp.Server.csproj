@@ -1,0 +1,14 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <PropertyGroup>
+    <AssemblyName>SchwabMcp.Server</AssemblyName>
+    <RootNamespace>SchwabMcp.Server</RootNamespace>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+    <PackageReference Include="ModelContextProtocol.AspNetCore" Version="2.5.0" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="SchwabMcp.UnitTests" />
+    <InternalsVisibleTo Include="SchwabMcp.IntegrationTests" />
+  </ItemGroup>
+</Project>

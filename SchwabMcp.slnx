@@ -1,0 +1,10 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/SchwabMcp.Server/SchwabMcp.Server.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/SchwabMcp.FakeSchwab/SchwabMcp.FakeSchwab.csproj" />
+    <Project Path="tests/SchwabMcp.UnitTests/SchwabMcp.UnitTests.csproj" />
+    <Project Path="tests/SchwabMcp.IntegrationTests/SchwabMcp.IntegrationTests.csproj" />
+  </Folder>
+</Solution>
