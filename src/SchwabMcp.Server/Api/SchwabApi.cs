@@ -45,6 +45,11 @@ public sealed class SchwabApi(SchwabHttp http, ICurrentUser user, AccountCache a
 
     public async Task<JsonNode> GetAccountAsync(AccountRef account, bool positions, CancellationToken ct) =>
         (await GetAsync($"/trader/v1/accounts/{account.Hash}", new Query { { "fields", positions ? "positions" : null } }, ct))["securitiesAccount"] ?? new JsonObject();
+
+    /// <summary>Orders entered in this period, in every account if none is given.</summary>
+    public async Task<List<JsonObject>> GetOrdersAsync(string? accountHash, DateTimeOffset from, DateTimeOffset to, CancellationToken ct) =>
+        [.. (await GetAsync(accountHash is null ? "/trader/v1/orders" : $"/trader/v1/accounts/{accountHash}/orders", new Query { { "fromEnteredTime", from }, { "toEnteredTime", to }, { "maxResults", 3000 } }, ct)
+            as JsonArray ?? []).OfType<JsonObject>()];
 }
 
 /// <summary>Remembers each user's account list briefly, because nearly every account call needs it.</summary>

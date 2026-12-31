@@ -118,7 +118,7 @@ public sealed class AccountTools(SchwabApi api, ICurrentUser user, ConnectionSto
 
     [McpServerTool(Name = "disconnect", Destructive = true)]
     [Description("Signs out of Schwab for every MCP client of this user and deletes the stored login. Only use this when the user asks for it.")]
-    public Task<string> Disconnect([Description("Also delete the user's saved watchlists, scans and alerts.")] bool delete_my_data = false, CancellationToken ct = default) => ToolSupport.Run(async () =>
+    public Task<string> Disconnect([Description("Also delete the user's saved watchlists, scans, alerts and webhooks.")] bool delete_my_data = false, CancellationToken ct = default) => ToolSupport.Run(async () =>
     {
         var revoked = await login.RevokeAsync(user.UserId, ct);
         store.DeleteConnection(user.UserId);

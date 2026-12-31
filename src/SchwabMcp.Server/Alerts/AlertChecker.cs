@@ -1,18 +1,17 @@
 using System.Collections.Concurrent;
-using System.Net.Http.Json;
 using SchwabMcp.Server.Analysis;
 using SchwabMcp.Server.Api;
 using SchwabMcp.Server.Auth;
 using SchwabMcp.Server.Options;
 using SchwabMcp.Server.Storage;
 using SchwabMcp.Server.Tools;
+using SchwabMcp.Server.Webhooks;
 
 namespace SchwabMcp.Server.Alerts;
 
 /// <summary>Tests active alerts in the background, using each user's own Schwab login while it lasts.</summary>
-public sealed class AlertChecker(AlertStore alerts, ConnectionStore connections, SchwabHttp http, AccountCache accounts, IHttpClientFactory clients, ServerOptions options, TimeProvider time, ILogger<AlertChecker> logger) : BackgroundService
+public sealed class AlertChecker(AlertStore alerts, ConnectionStore connections, SchwabHttp http, AccountCache accounts, WebhookStore webhooks, ServerOptions options, TimeProvider time, ILogger<AlertChecker> logger) : BackgroundService
 {
-    public const string ClientName = "alerts";
     // Studies move slowly compared with the check interval, so their candles are reused to save requests.
     private static readonly TimeSpan CandleAge = TimeSpan.FromMinutes(1), LongCandleAge = TimeSpan.FromMinutes(10);
     private readonly ConcurrentDictionary<(string User, string Symbol, string Interval), (DateTimeOffset Loaded, int Warmup, StudyData Data)> _candles = new();
@@ -70,7 +69,7 @@ public sealed class AlertChecker(AlertStore alerts, ConnectionStore connections,
             }
             catch (ArgumentException ex) { alerts.Finish(alert.Id, "failed", ex.Message); continue; }
             alerts.MarkChecked(alert.Id);
-            if (conditions.All(c => c.Test(snapshot) is true)) await TriggerAsync(alert, quote, ct);
+            if (conditions.All(c => c.Test(snapshot) is true)) Trigger(alert, quote);
         }
     }
 
@@ -84,26 +83,11 @@ public sealed class AlertChecker(AlertStore alerts, ConnectionStore connections,
         return data;
     }
 
-    private async Task TriggerAsync(Alert alert, Quote quote, CancellationToken ct)
+    private void Trigger(Alert alert, Quote quote)
     {
         var d = alert.Definition;
         var text = $"{d.Symbol} at {quote.Price}: {string.Join(" and ", d.Conditions)}";
         if (!alerts.Finish(alert.Id, "triggered", text)) return;
-        if (d.Webhook is not { } url) return;
-        if (!IsAllowed(url)) { alerts.AddToMessage(alert.Id, "The webhook was not called: its host is no longer allowed."); return; }
-        var message = d.Note is null ? text : $"{text} ({d.Note})";
-        try
-        {
-            // Slack reads "text" and Discord reads "content".
-            using var response = await clients.CreateClient(ClientName).PostAsJsonAsync(url, new { text = message, content = message, alert_id = alert.Id, symbol = d.Symbol, price = quote.Price, conditions = d.Conditions, note = d.Note, time = time.GetUtcNow() }, ct);
-            if (!response.IsSuccessStatusCode) alerts.AddToMessage(alert.Id, $"The webhook answered {(int)response.StatusCode}.");
-        }
-        catch (Exception ex) when (ex is HttpRequestException or IOException || ex is OperationCanceledException && !ct.IsCancellationRequested)
-        {
-            alerts.AddToMessage(alert.Id, "The webhook could not be reached.");
-        }
+        webhooks.Publish(alert.UserId, [new("alert.triggered", d.Note is null ? text : $"{text} ({d.Note})", new { alert_id = alert.Id, symbol = d.Symbol, price = quote.Price, conditions = d.Conditions, note = d.Note })]);
     }
-
-    /// <summary>Without this list, anyone who can create an alert could make the server call addresses inside its own network.</summary>
-    public bool IsAllowed(string url) => Uri.TryCreate(url, UriKind.Absolute, out var u) && u.Scheme == "https" && u.UserInfo.Length == 0 && u.IsDefaultPort && options.AllowedAlertHosts.Contains(u.Host);
 }

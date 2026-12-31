@@ -28,7 +28,9 @@ public sealed class ServerOptions
     public int RequestsPerMinute { get; init; } = 120;
     public TimeSpan StreamIdleTimeout { get; init; } = TimeSpan.FromMinutes(5);
     public TimeSpan AlertInterval { get; init; } = TimeSpan.FromSeconds(30);
-    public IReadOnlySet<string> AllowedAlertHosts { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+    public TimeSpan OrderCheckInterval { get; init; } = TimeSpan.FromSeconds(15);
+    /// <summary>Addresses that may be called, as scheme, host and port: https://hooks.slack.com or http://my-bot:9000.</summary>
+    public IReadOnlySet<string> AllowedWebhookHosts { get; init; } = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
     public string CallbackUrl => PublicBaseUrl + "/schwab/callback";
 
@@ -57,7 +59,8 @@ public sealed class ServerOptions
             RequestsPerMinute = Int(c, "REQUESTS_PER_MINUTE", 120, 1, 100_000),
             StreamIdleTimeout = TimeSpan.FromSeconds(Int(c, "STREAM_IDLE_SECONDS", 300, 1, 86_400)),
             AlertInterval = TimeSpan.FromSeconds(Int(c, "ALERT_INTERVAL_SECONDS", 30, 1, 3600)),
-            AllowedAlertHosts = Set(c, "ALLOWED_ALERT_HOSTS", StringComparer.OrdinalIgnoreCase) ?? defaults.AllowedAlertHosts,
+            OrderCheckInterval = TimeSpan.FromSeconds(Int(c, "ORDER_CHECK_SECONDS", 15, 5, 3600)),
+            AllowedWebhookHosts = Origins(c, "ALLOWED_WEBHOOK_HOSTS"),
         };
         var home = new Uri(options.PublicBaseUrl);
         if (!home.IsLoopback)
@@ -91,6 +94,11 @@ public sealed class ServerOptions
 
     private static HashSet<string>? Set(IConfiguration c, string name, StringComparer comparer) =>
         Text(c, name)?.Split([',', ' '], StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries).ToHashSet(comparer);
+
+    private static HashSet<string> Origins(IConfiguration c, string name) => (Set(c, name, StringComparer.OrdinalIgnoreCase) ?? [])
+        .Select(v => Uri.TryCreate(v.Contains("://", StringComparison.Ordinal) ? v : "https://" + v, UriKind.Absolute, out var u) && u.Scheme is "https" or "http" && u.UserInfo.Length == 0 && u.PathAndQuery == "/" && u.Fragment.Length == 0 && !v.Contains('*')
+            ? u.GetLeftPart(UriPartial.Authority)
+            : throw Bad(name, "must list hosts such as hooks.slack.com, or addresses such as http://my-bot:9000")).ToHashSet(StringComparer.OrdinalIgnoreCase);
 
     // Safety switches must not silently fall back to "off" on a typo.
     private static bool Bool(IConfiguration c, string name) => Text(c, name)?.ToLowerInvariant() switch

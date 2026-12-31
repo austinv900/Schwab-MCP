@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using System.Text.Json.Nodes;
 using ModelContextProtocol.Client;
 using SchwabMcp.FakeSchwab;
@@ -14,7 +15,7 @@ public sealed class EveryToolTests
     private static readonly string[] F = ["F"];
     private static readonly object Scan = new { conditions = new[] { "price > 1" }, symbols = F };
 
-    private sealed record Prepared(string OrderId, long AlertId);
+    private sealed record Prepared(string OrderId, long AlertId, string HookId);
     private sealed record Case(Func<Prepared, object?> Args, bool NeedsSchwab = true);
     private static Case With(object? args, bool schwab = true) => new(_ => args, schwab);
 
@@ -62,10 +63,14 @@ public sealed class EveryToolTests
         ["list_scans"] = With(null, false),
         ["save_scan"] = With(new { name = "new", scan = Scan }, false),
         ["delete_scan"] = With(new { name = "s" }, false),
-        ["create_alert"] = With(new { symbol = "F", conditions = new[] { "price > 100" }, webhook = Hook }),
+        ["create_alert"] = With(new { symbol = "F", conditions = new[] { "price > 100" } }),
         ["list_alerts"] = With(new { status = "all" }, false),
         ["delete_alert"] = new(p => new { id = p.AlertId }, false),
         ["get_triggered_alerts"] = With(null, false),
+        ["register_webhook"] = With(new { url = Hook + "2", events = new[] { "order.filled" }, headers = new { Authorization = "Bearer hook-secret" } }),
+        ["list_webhooks"] = With(null, false),
+        ["test_webhook"] = new(p => new { id = p.HookId }, false),
+        ["delete_webhook"] = new(p => new { id = p.HookId }, false),
     };
 
     public static TheoryData<string> Names => [.. Cases.Keys];
@@ -77,12 +82,18 @@ public sealed class EveryToolTests
         var c = await h.ConnectAsync(tokens.Access);
         await c.CallAsync("save_watchlist", new { name = "w", symbols = F });
         await c.CallAsync("save_scan", new { name = "s", scan = Scan });
-        var alert = await c.CallAsync("create_alert", new { symbol = "F", conditions = new[] { "price > 100" }, webhook = Hook });
+        var alert = await c.CallAsync("create_alert", new { symbol = "F", conditions = new[] { "price > 100" } });
+        var hook = await c.CallAsync("register_webhook", new { url = Hook, events = new[] { "alert.triggered" }, headers = new { Authorization = "Bearer hook-secret" } });
         var order = await c.CallAsync("place_order", new { order = Order });
-        return (c, tokens, new((string)order["order_id"]!, (long)alert["created"]!["id"]!));
+        return (c, tokens, new((string)order["order_id"]!, (long)alert["created"]!["id"]!, (string)hook["id"]!));
     }
 
-    private static Task<Harness> StartAsync() => Harness.StartAsync(settings: ("ALLOWED_ALERT_HOSTS", "hooks.example.com"));
+    private static Task<Harness> StartAsync() => Harness.StartAsync(services: s => s.AddHttpClient(SchwabMcp.Server.Webhooks.WebhookSender.ClientName).ConfigurePrimaryHttpMessageHandler(() => new Offline()), settings: ("ALLOWED_WEBHOOK_HOSTS", "hooks.example.com"));
+
+    private sealed class Offline : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct) => throw new HttpRequestException();
+    }
 
     private static void NothingSecretIn(string text, Harness h, Tokens t)
     {

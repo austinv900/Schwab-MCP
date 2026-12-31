@@ -53,6 +53,11 @@ public sealed class ServerOptionsTests
     [InlineData("REQUESTS_PER_MINUTE", "0")]
     [InlineData("STREAM_IDLE_SECONDS", "1.5")]
     [InlineData("ALERT_INTERVAL_SECONDS", "0")]
+    [InlineData("ORDER_CHECK_SECONDS", "1")]
+    [InlineData("ALLOWED_WEBHOOK_HOSTS", "*.example.com")]
+    [InlineData("ALLOWED_WEBHOOK_HOSTS", "https://example.com/path")]
+    [InlineData("ALLOWED_WEBHOOK_HOSTS", "ftp://example.com")]
+    [InlineData("ALLOWED_WEBHOOK_HOSTS", "https://user@example.com")]
     public void Invalid_settings_stop_startup_and_are_named(string name, string? value) =>
         Assert.Contains(name, Assert.Throws<InvalidOperationException>(() => Read((name, value))).Message);
 

@@ -35,7 +35,7 @@ public static class OrderViews
     };
 
     /// <summary>Only for one leg: with several, each leg has its own price and an average would mean nothing.</summary>
-    private static decimal? AverageFill(JsonObject o)
+    public static decimal? AverageFill(JsonObject o)
     {
         if (o.Items("orderLegCollection").Count() != 1) return null;
         var fills = o.Items("orderActivityCollection").SelectMany(a => a.Items("executionLegs")).Select(e => (Price: e.Dec("price") ?? 0, Quantity: e.Dec("quantity") ?? 0)).Where(f => f.Quantity > 0).ToList();

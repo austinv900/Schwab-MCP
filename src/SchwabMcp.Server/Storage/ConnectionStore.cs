@@ -40,10 +40,10 @@ public sealed class ConnectionStore(Database db, Sealer sealer, TimeProvider tim
 
     public void DeleteGrants(string userId) => db.Execute("DELETE FROM grants WHERE user_id = $u", ("$u", userId));
 
-    /// <summary>Removes watchlists, scans and alerts. The order log stays, as a record of what was traded.</summary>
+    /// <summary>Removes watchlists, scans, alerts and webhooks. The order log stays, as a record of what was traded.</summary>
     public void DeleteUserData(string userId)
     {
-        foreach (var table in (string[])["watchlists", "scans", "alerts"])
+        foreach (var table in (string[])["watchlists", "scans", "alerts", "webhooks", "deliveries", "order_watch", "order_states", "login_notices"])
             db.Execute($"DELETE FROM {table} WHERE user_id = $u", ("$u", userId));
     }
 

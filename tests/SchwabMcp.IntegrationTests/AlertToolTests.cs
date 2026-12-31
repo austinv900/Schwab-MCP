@@ -1,6 +1,3 @@
-using System.Collections.Concurrent;
-using System.Net;
-using Microsoft.Extensions.DependencyInjection;
 using SchwabMcp.Server.Alerts;
 using static SchwabMcp.IntegrationTests.Harness;
 
@@ -8,19 +5,6 @@ namespace SchwabMcp.IntegrationTests;
 
 public sealed class AlertToolTests
 {
-    private const string Hook = "https://hooks.example.com/abc";
-
-    private sealed class Receiver(Func<HttpResponseMessage> reply) : HttpMessageHandler
-    {
-        public ConcurrentQueue<(string Url, string Body)> Calls { get; } = new();
-        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken ct)
-        {
-            Calls.Enqueue((request.RequestUri!.ToString(), await request.Content!.ReadAsStringAsync(ct)));
-            return reply();
-        }
-    }
-
-    private static Action<IServiceCollection> Use(Receiver r) => s => s.AddHttpClient(AlertChecker.ClientName).ConfigurePrimaryHttpMessageHandler(() => r);
     private static Task CheckAsync(Harness h) => h.Service<AlertChecker>().CheckAsync(Ct);
 
     [Fact]
@@ -131,7 +115,6 @@ public sealed class AlertToolTests
     [InlineData("""{"symbol":"F","conditions":["price > 1"],"interval":"7m"}""", "interval")]
     [InlineData("""{"symbol":"F","conditions":["price > 1"],"expires":"2020-01-01"}""", "expires")]
     [InlineData("""{"symbol":"F","conditions":["price > 1"],"expires":"2099-01-01"}""", "expires")]
-    [InlineData("""{"symbol":"F","conditions":["price > 1"],"webhook":"https://hooks.example.com/x"}""", "doesn't allow webhooks")]
     public async Task Bad_alerts_are_refused(string args, string expected)
     {
         await using var h = await StartAsync();
@@ -150,66 +133,5 @@ public sealed class AlertToolTests
         Assert.Contains("since", await c.FailAsync("get_triggered_alerts", new { since = "odd" }));
         for (var i = 0; i < AlertStore.MaxActive; i++) await c.CallAsync("create_alert", new { symbol = "F", conditions = new[] { "price > 100" } });
         Assert.Contains("already have", await c.FailAsync("create_alert", new { symbol = "F", conditions = new[] { "price > 100" } }));
-    }
-
-    [Theory]
-    [InlineData("http://hooks.example.com/abc")]
-    [InlineData("https://evil.example.com/abc")]
-    [InlineData("https://hooks.example.com.evil.com/abc")]
-    [InlineData("https://hooks.example.com@evil.com/abc")]
-    [InlineData("https://user:pass@hooks.example.com/abc")]
-    [InlineData("https://hooks.example.com:8443/abc")]
-    [InlineData("https://127.0.0.1/abc")]
-    [InlineData("file:///etc/passwd")]
-    [InlineData("nonsense")]
-    public async Task Webhooks_only_go_to_allowed_hosts(string url)
-    {
-        await using var h = await StartAsync(settings: ("ALLOWED_ALERT_HOSTS", "hooks.example.com"));
-        Assert.Contains("hooks.example.com", await (await h.ConnectAsAsync()).FailAsync("create_alert", new { symbol = "F", conditions = new[] { "price > 1" }, webhook = url }));
-    }
-
-    [Fact]
-    public async Task A_webhook_is_called_once_and_its_address_stays_private()
-    {
-        var hook = new Receiver(() => new(HttpStatusCode.OK));
-        await using var h = await StartAsync(services: Use(hook), settings: ("ALLOWED_ALERT_HOSTS", "hooks.example.com"));
-        var c = await h.ConnectAsAsync();
-        var made = await c.CallAsync("create_alert", new { symbol = "F", conditions = new[] { "price > 1" }, webhook = Hook, note = "Hi" });
-        await CheckAsync(h);
-        await CheckAsync(h);
-        var (url, body) = Assert.Single(hook.Calls);
-        Assert.Equal(Hook, url);
-        var sent = System.Text.Json.Nodes.JsonNode.Parse(body)!;
-        Assert.Equal(("F at 10: price > 1 (Hi)", 10m), ((string)sent["text"]!, (decimal)sent["price"]!));
-        // Such addresses usually contain a secret.
-        Assert.DoesNotContain("/abc", made.ToJsonString() + await c.CallAsync("list_alerts", new { status = "all" }));
-        Assert.DoesNotContain("/abc", h.Logs.All);
-    }
-
-    [Theory]
-    [InlineData(500, "answered 500")]
-    [InlineData(302, "answered 302")] // a redirect could lead anywhere, so it is not followed
-    [InlineData(0, "could not be reached")]
-    public async Task A_failing_webhook_is_noted_on_the_alert(int status, string expected)
-    {
-        var hook = new Receiver(() => status == 0 ? throw new HttpRequestException("refused") : new((HttpStatusCode)status) { Headers = { Location = new Uri("https://evil.example.com/") } });
-        await using var h = await StartAsync(services: Use(hook), settings: ("ALLOWED_ALERT_HOSTS", "hooks.example.com"));
-        var c = await h.ConnectAsAsync();
-        await c.CallAsync("create_alert", new { symbol = "F", conditions = new[] { "price > 1" }, webhook = Hook });
-        await CheckAsync(h);
-        Assert.Contains(expected, (string)(await c.CallAsync("get_triggered_alerts"))["alerts"]![0]!["message"]!);
-        Assert.Single(hook.Calls);
-    }
-
-    [Fact]
-    public async Task A_host_that_is_no_longer_allowed_is_not_called()
-    {
-        var hook = new Receiver(() => new(HttpStatusCode.OK));
-        await using var h = await StartAsync(services: Use(hook), settings: ("ALLOWED_ALERT_HOSTS", "other.example.com"));
-        var c = await h.ConnectAsAsync();
-        h.Service<AlertStore>().Create(h.IdOf("alice"), new AlertDefinition("F", ["price > 1"], "1d", null, Hook, DateTimeOffset.UtcNow.AddDays(1)));
-        await CheckAsync(h);
-        Assert.Empty(hook.Calls);
-        Assert.Contains("no longer allowed", (string)(await c.CallAsync("get_triggered_alerts"))["alerts"]![0]!["message"]!);
     }
 }
