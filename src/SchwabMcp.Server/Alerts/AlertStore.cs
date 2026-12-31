@@ -3,7 +3,7 @@ using SchwabMcp.Server.Storage;
 
 namespace SchwabMcp.Server.Alerts;
 
-public sealed record AlertDefinition(string Symbol, string[] Conditions, string Interval, string? Note, string? Webhook, DateTimeOffset Expires);
+public sealed record AlertDefinition(string Symbol, string[] Conditions, string Interval, string? Note, DateTimeOffset Expires);
 public sealed record Alert(long Id, string UserId, AlertDefinition Definition, string Status, DateTimeOffset Created, DateTimeOffset? Checked, DateTimeOffset? Triggered, string? Message);
 
 public sealed class AlertStore(Database db, TimeProvider time)
@@ -36,6 +36,4 @@ public sealed class AlertStore(Database db, TimeProvider time)
     public bool Finish(long id, string status, string message) => db.Execute(
         "UPDATE alerts SET status = $s, triggered = CASE WHEN $s = 'triggered' THEN $t END, checked = $t, message = $m WHERE id = $id AND status = 'active'",
         ("$s", status), ("$t", Now), ("$m", message), ("$id", id)) == 1;
-
-    public void AddToMessage(long id, string text) => db.Execute("UPDATE alerts SET message = message || $m WHERE id = $id", ("$m", " " + text), ("$id", id));
 }

@@ -35,9 +35,7 @@ public sealed class OrderService(SchwabApi api, MarketData market, ICurrentUser 
     public async Task<List<Holding>> HoldingsAsync(AccountRef account, CancellationToken ct) =>
         [.. (await api.GetAccountAsync(account, true, ct)).Items("positions").Select(Position.From).Where(p => p.Quantity != 0).Select(Holding.From)];
 
-    public async Task<List<JsonObject>> OrdersAsync(string? hash, DateTimeOffset from, DateTimeOffset to, CancellationToken ct) =>
-        [.. (await api.GetAsync(hash is null ? "/trader/v1/orders" : $"/trader/v1/accounts/{hash}/orders", new Query { { "fromEnteredTime", from }, { "toEnteredTime", to }, { "maxResults", 3000 } }, ct)
-            as JsonArray ?? []).OfType<JsonObject>()];
+    public Task<List<JsonObject>> OrdersAsync(string? hash, DateTimeOffset from, DateTimeOffset to, CancellationToken ct) => api.GetOrdersAsync(hash, from, to, ct);
 
     public async Task<JsonObject> OrderAsync(AccountRef account, string id, CancellationToken ct) =>
         await api.GetAsync($"/trader/v1/accounts/{account.Hash}/orders/{id}", null, ct) as JsonObject ?? throw new ArgumentException($"There is no order {id} in this account.");

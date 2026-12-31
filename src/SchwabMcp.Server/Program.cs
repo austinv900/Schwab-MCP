@@ -9,6 +9,7 @@ using SchwabMcp.Server.Storage;
 using SchwabMcp.Server.Streaming;
 using SchwabMcp.Server.Tools;
 using SchwabMcp.Server.Trading;
+using SchwabMcp.Server.Webhooks;
 
 // Used by the Docker HEALTHCHECK (the runtime image has no curl).
 if (args.Contains("--healthcheck"))
@@ -75,10 +76,15 @@ services.AddSingleton<OrderLog>();
 services.AddSingleton<OrderGates>();
 services.AddSingleton<StreamHub>();
 services.AddHostedService(s => s.GetRequiredService<StreamHub>());
+services.AddSingleton<WebhookStore>();
+services.AddSingleton<WebhookSender>();
+services.AddHostedService(s => s.GetRequiredService<WebhookSender>());
+services.AddSingleton<OrderWatcher>();
+services.AddHostedService(s => s.GetRequiredService<OrderWatcher>());
 services.AddSingleton<AlertStore>();
 services.AddSingleton<AlertChecker>();
 services.AddHostedService(s => s.GetRequiredService<AlertChecker>());
-services.AddHttpClient(AlertChecker.ClientName, c => c.Timeout = TimeSpan.FromSeconds(10))
+services.AddHttpClient(WebhookSender.ClientName, c => c.Timeout = TimeSpan.FromSeconds(10))
     .RemoveAllLoggers() // They would write the address, which usually contains a secret.
     .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler { AllowAutoRedirect = false, UseCookies = false });
 services.AddScoped<OrderService>();
@@ -104,6 +110,7 @@ var mcp = services
     .WithTools<ListTools>()
     .WithTools<StreamTools>()
     .WithTools<AlertTools>()
+    .WithTools<WebhookTools>()
     // Hides tools marked [Authorize] from clients without that permission, and refuses calls to them.
     .AddAuthorizationFilters();
 if (options.CanTrade) mcp.WithTools<TradeTools>();

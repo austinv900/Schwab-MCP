@@ -31,6 +31,21 @@ public sealed class Database
             action TEXT NOT NULL, input TEXT NOT NULL, request TEXT NOT NULL, status TEXT NOT NULL, order_id TEXT, detail TEXT, idempotency_key TEXT);
         CREATE UNIQUE INDEX order_log_key ON order_log (user_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
         """,
+        """
+        CREATE TABLE webhooks (
+            id TEXT PRIMARY KEY, user_id TEXT NOT NULL, target TEXT NOT NULL, events TEXT NOT NULL, created INTEGER NOT NULL,
+            last_attempt INTEGER, last_result TEXT);
+        CREATE INDEX webhooks_user ON webhooks (user_id);
+        CREATE TABLE deliveries (
+            id INTEGER PRIMARY KEY AUTOINCREMENT, webhook_id TEXT NOT NULL, user_id TEXT NOT NULL, event_id TEXT NOT NULL, body TEXT NOT NULL,
+            created INTEGER NOT NULL, attempts INTEGER NOT NULL DEFAULT 0, next_attempt INTEGER NOT NULL);
+        CREATE INDEX deliveries_due ON deliveries (next_attempt);
+        CREATE TABLE order_watch (user_id TEXT PRIMARY KEY, since INTEGER NOT NULL);
+        CREATE TABLE order_states (
+            user_id TEXT NOT NULL, order_id TEXT NOT NULL, status TEXT NOT NULL, filled TEXT NOT NULL, entered INTEGER NOT NULL,
+            PRIMARY KEY (user_id, order_id));
+        CREATE TABLE login_notices (user_id TEXT PRIMARY KEY, expires INTEGER NOT NULL, told TEXT NOT NULL);
+        """,
     ];
 
     private readonly string _connectionString;
@@ -77,6 +92,15 @@ public sealed class Database
         return Run(db, sql, args);
     }
 
+    /// <summary>Runs all of these or none.</summary>
+    public void Transact(IEnumerable<Statement> statements)
+    {
+        using var db = Open();
+        using var tx = db.BeginTransaction();
+        foreach (var s in statements) Run(db, s.Sql, s.Args);
+        tx.Commit();
+    }
+
     public T? Single<T>(string sql, Func<SqliteDataReader, T> map, params (string Name, object? Value)[] args) where T : class =>
         Query(sql, map, args).FirstOrDefault();
 
@@ -110,6 +134,8 @@ public sealed class Database
         return command;
     }
 }
+
+public sealed record Statement(string Sql, params (string Name, object? Value)[] Args);
 
 internal static class ReaderExtensions
 {

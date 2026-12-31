@@ -2,7 +2,7 @@
 
 A self-hosted [Model Context Protocol](https://modelcontextprotocol.io) server for the
 [Charles Schwab Trader API](https://developer.schwab.com), built with .NET 11 and the official MCP C# SDK and packaged as a
-Docker image. It gives any MCP client account data, market data, options analysis, studies, scans, alerts and order entry.
+Docker image. It gives any MCP client account data, market data, options analysis, studies, scans, alerts, webhooks and order entry.
 Several people can share one server, each signed in to their own Schwab account.
 
 > **This server can spend real money.** Orders are sent in one call, **without a confirmation step**. Trading is off until
@@ -68,6 +68,7 @@ until you do.
 | Watchlists | `list_watchlists` `get_watchlist` `save_watchlist` `delete_watchlist` |
 | Scans | `run_scan` `list_scans` `save_scan` `delete_scan` |
 | Alerts | `create_alert` `list_alerts` `delete_alert` `get_triggered_alerts` |
+| Webhooks | `register_webhook` `list_webhooks` `delete_webhook` `test_webhook` |
 
 ### Compared with thinkorswim
 
@@ -102,6 +103,46 @@ covered calls; brackets and one-cancels-other. Futures, forex and crypto can't b
 
 Your MCP client may still ask before each call. Keep that on for the order tools if you want a confirmation step.
 
+## Webhooks
+
+A bot can have events sent to it instead of asking again and again. First allow its address in `.env`, for example
+`ALLOWED_WEBHOOK_HOSTS=http://my-bot:9000`. The bot then calls `register_webhook`:
+
+```json
+{
+  "url": "http://my-bot:9000/schwab",
+  "events": ["order.filled", "order.rejected"],
+  "headers": { "Authorization": "Bearer the-bots-own-token" }
+}
+```
+
+`headers` is optional. Registering the same address again replaces its events, headers and secret, so a bot can do this at
+every start. `test_webhook` checks that it works.
+
+| Event | Sent when |
+|---|---|
+| `order.placed` | An order was accepted, including ones placed in thinkorswim |
+| `order.partially_filled` / `order.filled` | Part or all of an order was filled |
+| `order.canceled` / `order.rejected` / `order.expired` / `order.replaced` | An order ended another way |
+| `alert.triggered` | An alert made with `create_alert` triggered |
+| `login.ending` / `login.ended` | The Schwab login ends within a day, or has ended |
+
+`order.*` and `*` stand for several. Each event is a JSON POST:
+
+```json
+{ "id": "evt_...", "type": "order.filled", "time": "...", "text": "Order filled: buy 10 F at 9.50 (order 123, account ****2345)",
+  "content": "...", "data": { "order_id": "123", "status": "FILLED" } }
+```
+
+- **Check the signature.** Calls are signed as described by [Standard Webhooks](https://www.standardwebhooks.com), which has
+  ready-made libraries, with the `secret` that `register_webhook` returned.
+- **Expect repeats.** Failed calls are retried 7 times over about 21 hours. An event can arrive twice, with the same
+  `webhook-id`, or out of order.
+- **Fills arrive with a short delay**, because orders are checked every 15 seconds. Changes during a restart or outage are sent
+  afterwards. Several changes between two checks are reported as their end result.
+- **Nothing is watched while the Schwab login is over.** After the next sign-in, changes from that time are sent.
+- With a plain `http` address, headers and events travel unencrypted. Only use that inside your own network.
+
 ## Configuration
 
 Settings are environment variables. A mistyped value stops the server from starting.
@@ -118,7 +159,8 @@ Settings are environment variables. A mistyped value stops the server from start
 | `ACCESS_TOKEN_MINUTES` / `REFRESH_TOKEN_DAYS` | `30` / `30` | Token lifetimes for MCP clients |
 | `LOGIN_ATTEMPTS_PER_MINUTE` | `30` | Per IP address |
 | `ALERT_INTERVAL_SECONDS` | `30` | How often alerts are checked |
-| `ALLOWED_ALERT_HOSTS` | none | Hosts that alerts may call over https, such as `hooks.slack.com` |
+| `ALLOWED_WEBHOOK_HOSTS` | none | Where webhooks may be sent: `hooks.slack.com` (https), or a full address such as `http://my-bot:9000`. Blank turns webhooks off |
+| `ORDER_CHECK_SECONDS` | `15` | How often orders are checked for users with an order webhook |
 | `REQUESTS_PER_MINUTE` | `120` | Per user |
 | `STREAM_IDLE_SECONDS` | `300` | When an unused live stream is closed |
 | `DATABASE_PATH` | `/data/schwab-mcp.db` | Keep `/data` on a volume |
@@ -128,8 +170,8 @@ Settings are environment variables. A mistyped value stops the server from start
 - **Use HTTPS for anything beyond localhost.** People enter their app secret on the sign-in page.
 - Behind a reverse proxy, set `ASPNETCORE_FORWARDEDHEADERS_ENABLED=true` so sign-in limits see each person's address. Only do
   this if nobody can reach the container directly.
-- App secrets and Schwab tokens are stored encrypted. Watchlists, scans, alerts (with their webhook addresses) and the order
-  log are not, so protect the volume, and keep `TOKEN_ENCRYPTION_KEY` somewhere else.
+- App secrets, Schwab tokens, and webhook addresses, secrets and headers are stored encrypted. Watchlists, scans, alerts, the order log and events
+  waiting to be sent are not, so protect the volume, and keep `TOKEN_ENCRYPTION_KEY` somewhere else.
 - People are identified by the customer ID Schwab reports, and every request signs in by itself, so one person can't reach
   another's data. Account numbers are shortened to their last 4 digits.
 - `disconnect` signs out every client of that person at once.
