@@ -151,6 +151,22 @@ public sealed class StreamToolTests
     }
 
     [Fact]
+    public async Task Failed_reconnects_do_not_multiply()
+    {
+        await using var h = await StartAsync();
+        var c = await h.ConnectAsAsync();
+        await c.CallAsync("get_account_activity", new { wait_seconds = 1 });
+        h.Fake.Streamer.RefuseLogins = true;
+        await h.Fake.Streamer.DropAllAsync();
+        await Task.Delay(TimeSpan.FromSeconds(5), Ct);
+        // After 0.25, 1 and 3.25 seconds. The first one is from before the drop.
+        Assert.InRange(h.Fake.Streamer.Requests.Count(r => r.Command == "LOGIN"), 2, 4);
+        h.Fake.Streamer.RefuseLogins = false;
+        await c.CallAsync("get_account_activity", new { wait_seconds = 1 });
+        Assert.Equal(1, h.Fake.Streamer.Connections);
+    }
+
+    [Fact]
     public async Task Odd_messages_are_skipped()
     {
         await using var h = await StartAsync();

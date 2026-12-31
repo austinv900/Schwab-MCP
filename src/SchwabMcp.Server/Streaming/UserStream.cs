@@ -28,6 +28,8 @@ public sealed class UserStream(string userId, SchwabHttp http, SchwabLogin login
     private readonly CancellationTokenSource _closing = new();
     private volatile TaskCompletionSource _news = NewSignal();
     private ClientWebSocket? _socket;
+    /// <summary>The last connection that was fully set up. Only losing that one starts a reconnect, or failed attempts would multiply.</summary>
+    private volatile ClientWebSocket? _established;
     private Info? _info;
     private Task _reader = Task.CompletedTask;
     private int _nextId;
@@ -138,6 +140,7 @@ public sealed class UserStream(string userId, SchwabHttp http, SchwabLogin login
             }
         }
         catch { socket.Abort(); throw; }
+        _established = socket;
     }
 
     private static Info ReadInfo(JsonNode json)
@@ -206,7 +209,7 @@ public sealed class UserStream(string userId, SchwabHttp http, SchwabLogin login
             // An old order book is worse than none. News and account events stay true.
             lock (_data) _books.Clear();
             foreach (var a in _answers.Values) a.TrySetException(new IOException("The connection was closed."));
-            if (ReferenceEquals(socket, _socket) && !_closing.IsCancellationRequested) _ = Task.Run(ReconnectAsync, CancellationToken.None);
+            if (ReferenceEquals(socket, _established) && !_closing.IsCancellationRequested) _ = Task.Run(ReconnectAsync, CancellationToken.None);
         }
     }
 
