@@ -1,5 +1,6 @@
 using System.Reflection;
 using Microsoft.AspNetCore.Authentication;
+using SchwabMcp.Server.Analysis;
 using SchwabMcp.Server.Api;
 using SchwabMcp.Server.Auth;
 using SchwabMcp.Server.Options;
@@ -66,6 +67,8 @@ services.AddHttpContextAccessor();
 services.AddScoped<ICurrentUser, HttpCurrentUser>();
 services.AddScoped<SchwabApi>();
 services.AddScoped<MarketData>();
+services.AddScoped<UserData>();
+services.AddScoped<Screener>();
 services.AddSingleton<OrderLog>();
 services.AddSingleton<OrderGates>();
 services.AddScoped<OrderService>();
@@ -87,6 +90,8 @@ var mcp = services
     .WithTools<MarketTools>()
     .WithTools<OptionTools>()
     .WithTools<OrderTools>()
+    .WithTools<AnalysisTools>()
+    .WithTools<ListTools>()
     // Hides tools marked [Authorize] from clients without that permission, and refuses calls to them.
     .AddAuthorizationFilters();
 if (options.CanTrade) mcp.WithTools<TradeTools>();

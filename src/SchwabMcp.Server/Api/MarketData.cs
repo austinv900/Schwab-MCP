@@ -78,6 +78,8 @@ public sealed record Interval(string Name, string FrequencyType, int Frequency, 
     ];
 
     public bool Intraday => FrequencyType == "minute";
+    /// <summary>For annualizing: 252 trading days of 390 minutes.</summary>
+    public double BarsPerYear => FrequencyType switch { "daily" => 252, "weekly" => 52, "monthly" => 12, _ => 252 * 390.0 / Minutes };
     public static Interval Parse(string text) => All.FirstOrDefault(i => i.Name.Equals(text.Trim(), StringComparison.OrdinalIgnoreCase))
         ?? throw new ArgumentException($"'{text}' is not a valid interval. Use one of: {string.Join(", ", All.Select(i => i.Name))}.");
 
