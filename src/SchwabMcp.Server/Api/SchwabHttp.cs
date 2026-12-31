@@ -74,7 +74,7 @@ public sealed class SchwabHttp(IHttpClientFactory clients, SchwabLogin login, Re
     {
         if (status == HttpStatusCode.TooManyRequests)
             return new SchwabApiException("Schwab is limiting requests for this account. Wait a minute and try again." + (isRead ? "" : " Nothing was sent."), status);
-        var message = Describe(text);
+        var message = JsonShaping.MaskIn(Describe(text));
         if (message.Length > 400) message = message[..400] + "…";
         return new SchwabApiException($"Schwab returned {(int)status} {status}: {message}", status, !isRead && (int)status >= 500);
     }
