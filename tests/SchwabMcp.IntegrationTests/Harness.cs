@@ -44,7 +44,7 @@ public sealed class Harness : IAsyncDisposable
         _folder = folder ?? Directory.CreateTempSubdirectory("schwab-mcp-").FullName;
     }
 
-    public static async Task<Harness> StartAsync(bool fakeClock = false, string? folder = null, FakeSchwabServer? fake = null, params (string Name, string Value)[] settings)
+    public static async Task<Harness> StartAsync(bool fakeClock = false, string? folder = null, FakeSchwabServer? fake = null, Action<IServiceCollection>? services = null, params (string Name, string Value)[] settings)
     {
         fake ??= await FakeSchwabServer.StartAsync();
         var clock = fakeClock ? new FakeTimeProvider(DateTimeOffset.UtcNow) : null;
@@ -67,6 +67,7 @@ public sealed class Harness : IAsyncDisposable
                 {
                     s.AddLogging(l => l.ClearProviders().AddProvider(h.Logs).SetMinimumLevel(LogLevel.Trace).AddFilter<LogSink>(null, LogLevel.Trace));
                     if (clock is not null) s.AddSingleton<TimeProvider>(clock);
+                    services?.Invoke(s);
                 });
             }),
         };
@@ -84,6 +85,20 @@ public sealed class Harness : IAsyncDisposable
 
     /// <summary>Plays the part of a browser: keeps cookies, but shows each redirect to the test.</summary>
     public HttpClient Browser() => App.CreateClient(new() { AllowAutoRedirect = false, HandleCookies = true });
+    /// <summary>Waits for something that happens in the background.</summary>
+    public static async Task EventuallyAsync(Func<bool> done, string what)
+    {
+        for (var i = 0; i < 400; i++)
+        {
+            if (done()) return;
+            await Task.Delay(25, Ct);
+        }
+        Assert.Fail("Never happened: " + what);
+    }
+
+    /// <summary>The id this server gives a user.</summary>
+    public string IdOf(string user) => Service<SchwabMcp.Server.Auth.Sealer>().Fingerprint(State[user].CustomerId, "user");
+
     public T Service<T>() where T : notnull => App.Services.GetRequiredService<T>();
 
     // ---------- Sign-in, one step at a time ----------
