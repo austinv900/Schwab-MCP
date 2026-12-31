@@ -5,6 +5,7 @@ using SchwabMcp.Server.Auth;
 using SchwabMcp.Server.Options;
 using SchwabMcp.Server.Storage;
 using SchwabMcp.Server.Tools;
+using SchwabMcp.Server.Trading;
 
 // Used by the Docker HEALTHCHECK (the runtime image has no curl).
 if (args.Contains("--healthcheck"))
@@ -65,11 +66,14 @@ services.AddHttpContextAccessor();
 services.AddScoped<ICurrentUser, HttpCurrentUser>();
 services.AddScoped<SchwabApi>();
 services.AddScoped<MarketData>();
+services.AddSingleton<OrderLog>();
+services.AddSingleton<OrderGates>();
+services.AddScoped<OrderService>();
 services.AddAuthentication(SchwabAuthHandler.SchemeName)
     .AddScheme<AuthenticationSchemeOptions, SchwabAuthHandler>(SchwabAuthHandler.SchemeName, null);
-services.AddAuthorization();
+services.AddAuthorization(o => o.AddPolicy(Scopes.Trade, p => p.RequireClaim("scope", Scopes.Trade)));
 
-services
+var mcp = services
     .AddMcpServer(o =>
     {
         o.ServerInfo = new() { Name = "schwab-mcp", Version = version };
@@ -81,7 +85,11 @@ services
     .WithHttpTransport(o => o.Stateless = true)
     .WithTools<AccountTools>()
     .WithTools<MarketTools>()
-    .WithTools<OptionTools>();
+    .WithTools<OptionTools>()
+    .WithTools<OrderTools>()
+    // Hides tools marked [Authorize] from clients without that permission, and refuses calls to them.
+    .AddAuthorizationFilters();
+if (options.CanTrade) mcp.WithTools<TradeTools>();
 
 var app = builder.Build();
 app.Services.GetRequiredService<Database>(); // fail at startup, not on first use
