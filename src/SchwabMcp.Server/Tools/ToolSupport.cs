@@ -4,6 +4,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using ModelContextProtocol;
+using SchwabMcp.Server.Analysis;
 using SchwabMcp.Server.Api;
 
 namespace SchwabMcp.Server.Tools;
@@ -65,13 +66,18 @@ internal static class ToolSupport
             : list.Length > max ? throw new ArgumentException($"Give at most {max} symbols.") : list;
     }
 
+    /// <summary>Checks a symbol and returns it in Schwab's format.</summary>
     public static string Symbol(string? symbol)
     {
-        var s = (symbol ?? "").Trim().ToUpperInvariant();
+        var s = OptionSymbol.Normalize(symbol ?? "");
         // Commas would be read as a separator by Schwab and quietly turn one symbol into two.
         if (s.Length is 0 or > 40 || s.Any(c => c is ',' or '?' or '#' or '&' || char.IsControl(c))) throw new ArgumentException($"'{symbol}' is not a valid symbol.");
         return s;
     }
+
+    /// <summary>A date for daily candles and longer, or a New York time for intraday ones.</summary>
+    public static string CandleTime(Candle c, Interval interval) =>
+        MarketTime.Local(c.Time).ToString(interval.Intraday ? "yyyy-MM-ddTHH:mmzzz" : "yyyy-MM-dd", CultureInfo.InvariantCulture);
 
     /// <summary>For values placed in a URL path.</summary>
     public static string Id(string value, string name) =>
